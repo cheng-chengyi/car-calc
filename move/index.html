@@ -123,6 +123,11 @@ if(DEV){   // 本機測試：?role=send|recv&peer=對方的網址（含結尾斜
     if(role==='send'){ NEW_ORIGIN=pu.origin; NEW_BASE=pu.href; OLD_ORIGIN=location.origin; OLD_BASE=location.href.split('move/')[0]; }
     else if(role==='recv'){ OLD_ORIGIN=pu.origin; OLD_BASE=pu.href; NEW_ORIGIN=location.origin; NEW_BASE=location.href.split('move/')[0]; } }catch(e){ role=''; } }
 var $=function(id){ return document.getElementById(id); };
+// App 內建瀏覽器（LINE、Facebook、Instagram、Threads 等，或 iPhone 上非 Safari 的內嵌視窗）：讀不到平常用的瀏覽器裡的個案，也不能開新視窗交接
+var UA=navigator.userAgent||'', INAPP=/Line\/|FBAN|FBAV|FB_IAB|Instagram|Barcelona|MicroMessenger|Threads/i.test(UA) || (/iPhone|iPad|iPod/.test(UA) && !/Safari\//.test(UA) && !(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)));
+var FROM=Q.get('from')||'', DEST=TO || (FROM==='vip/'||FROM==='easy/'?FROM:(NEW_ORIGIN==='https://calc.bestmethod.com.tw'?'pro/':''));
+function extUrl(){ var u=location.href.split('#')[0], ua=navigator.userAgent||''; if(/Line\//i.test(ua)) return u+(u.indexOf('?')<0?'?':'&')+'openExternalBrowser=1'; if(/Android/i.test(ua)) return 'intent://'+u.replace(/^https?:\/\//,'')+'#Intent;scheme=https;end'; return 'x-safari-'+u; }
+function inappNote(){ if(!INAPP) return; var d=document.createElement('div'); d.className='warn'; d.style.margin='0 0 14px'; d.innerHTML='<b>您現在是用 App 內建的瀏覽器開啟</b>（例如從 LINE、Facebook、信件 App 點連結）。這裡讀不到您平常用的 Safari 或 Chrome 裡的個案，也無法搬家。<div class="row" style="margin:8px 0"><a class="btn" href="'+extUrl().replace(/"/g,'%22')+'">改用 Safari／Chrome 開啟</a></div>按了沒反應時：點畫面右下角或右上角的選單，選「<b>以 Safari 開啟</b>」。'; var m=document.querySelector('main'); if(m) m.insertBefore(d, m.firstChild); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function show(id,on){ $(id).classList.toggle('hidden', on===false); }
 function mb(n){ return n>=1048576 ? (n/1048576).toFixed(1)+' MB' : Math.max(1,Math.round(n/1024))+' KB'; }
@@ -208,8 +213,11 @@ function sendInit(){ show('vSend'); var ls={}, files=[], win=null, timer=null, l
     a.href=URL.createObjectURL(blob); a.download='車禍賠償計算系統_搬家檔_'+(d.getFullYear()-1911)+('0'+(d.getMonth()+1)).slice(-2)+('0'+d.getDate()).slice(-2)+'.json'; document.body.appendChild(a); a.click(); a.remove();
     msg('搬家檔已下載（內容仍然加密）。請到新網址 <a href="'+esc(NEW_BASE)+'move/">'+esc(NEW_BASE.replace(/^https?:\/\//,''))+'move/</a> 選這個檔案匯入，並輸入原本的開啟密碼。'+(files.length?'<br>VIP 的文件原始檔（'+files.length+' 個）不在搬家檔裡，要到新網址重新加入。':''), true); };
   if(AUTO){ msg('正在連接新網址…', true);
+    loaded.then(function(){ if(gs.length || files.length || linked) return; clearTimeout(timer);
+      if(window.opener){ var nn=0, nv=setInterval(function(){ try{ window.opener.postMessage({ch:CH, t:'none'}, NEW_ORIGIN); }catch(e){} if(++nn>=4){ clearInterval(nv); if(Q.get('back')==='1'){ try{ window.close(); }catch(e){} } } }, 400); }   // 這個瀏覽器沒有資料：不用等，直接請使用者到新網址
+      msg('這個瀏覽器裡沒有舊網址的個案資料，沒有東西需要搬。'+(INAPP?'<br>如果您平常是用 Safari 或 Chrome 使用，請改用那個瀏覽器開啟舊網址再搬。':'')+'<div class="row" style="margin-top:10px"><a class="btn" href="'+esc(NEW_BASE+DEST)+'">前往新網址</a></div>', true); });
     if(window.opener){ var hn=0, hv=setInterval(function(){ if(linked || ++hn>40){ clearInterval(hv); return; } try{ window.opener.postMessage({ch:CH, t:'hello'}, NEW_ORIGIN); }catch(e){} }, 500); }
-    timer=setTimeout(function(){ if(!linked) msg('還沒有連上新網址的視窗（瀏覽器可能擋住了新視窗）。請按上面的「開始搬家」再試一次，或改用「搬家檔」。', true); }, 20000); }
+    timer=setTimeout(function(){ if(!linked) msg('還沒有連上新網址的視窗（瀏覽器可能擋住了新視窗）。請按上面的「開始搬家」再試一次，或改用「搬家檔」。', true); }, 8000); }
 }
 
 // =====================================================================
@@ -220,11 +228,14 @@ function recvInit(){ show('vRecv'); var src=null, ls=null, files=[], gs=[], viaF
   $('rToOld').href=OLD_BASE+'move/'+(DEV?'?role=send&peer='+encodeURIComponent(NEW_BASE):'');
   function msg(t){ var e=$('rMsg'); e.innerHTML=t; show('rMsg', !!t); }
   function direct(){ show('rWait', false); show('rDirect'); }
+  function giveUp(t){ $('rWaitMsg').innerHTML=esc(t)+'<br>如果舊網址沒有個案要搬，直接使用新網址就可以。<div class="row" style="margin-top:10px"><a class="btn" href="'+esc(NEW_BASE+DEST)+'">直接使用新網址</a></div>'; $('rWait').querySelector('h2').textContent='沒有搬到資料'; show('rDirect'); }
+  function noneOld(){ try{ lsSet('camove.hide','1'); }catch(e){} $('rWait').querySelector('h2').textContent='不需要搬家'; $('rWaitMsg').innerHTML='舊網址的這個瀏覽器裡沒有個案資料，沒有東西需要搬。正在回到新網址…<div class="row" style="margin-top:10px"><a class="btn" href="'+esc(NEW_BASE+DEST)+'">前往新網址</a></div>'; setTimeout(function(){ location.replace(NEW_BASE+DEST); }, 1500); }
   function post(m){ m.ch=CH; src.postMessage(m, OLD_ORIGIN); }
   if(window.opener){ src=window.opener; var n=0, iv=setInterval(function(){ if(ls){ clearInterval(iv); return; } if(++n>40){ clearInterval(iv); $('rWaitMsg').textContent='沒有收到舊網址的資料。'; direct(); return; } try{ post({t:'ready'}); }catch(e){} }, 500); }
-  else if(AUTO){ setTimeout(function(){ if(!ls){ $('rWaitMsg').textContent='沒有收到舊網址的資料。'; direct(); } }, 20000); }   // 一鍵模式、由新網址這邊開出舊網址的視窗：等對方先打招呼
+  else if(AUTO){ if(INAPP) giveUp('App 內建的瀏覽器無法搬家。'); else setTimeout(function(){ if(!ls && !src) giveUp('沒有連上舊網址的視窗（瀏覽器可能擋住了新視窗）。'); }, 8000); }   // 一鍵模式、由新網址這邊開出舊網址的視窗：等對方先打招呼
   else direct();
   window.addEventListener('message', function(ev){ if(ev.origin!==OLD_ORIGIN) return; var m=ev.data||{}; if(m.ch!==CH) return;
+    if(AUTO && !ls && m.t==='none'){ noneOld(); return; }
     if(AUTO && !src && m.t==='hello'){ src=ev.source; try{ post({t:'ready'}); }catch(e){} return; }
     if(!src || ev.source!==src) return;
     if(m.t==='manifest' && !ls){ accept(m.ls, m.files); }
@@ -298,6 +309,7 @@ function recvInit(){ show('vRecv'); var src=null, ls=null, files=[], gs=[], viaF
     if(AUTO && !viaFile && !skip.length && !fail.length && !fNo && !kept.length){ var go=TO || (moved.length? VERS[moved[0].pfx].sub : ''); setTimeout(function(){ location.replace(NEW_BASE+go); }, 600); } };
 }
 
+inappNote();
 if(role==='send') sendInit(); else if(role==='recv') recvInit(); else show('vNone');
 })();
 </script>
