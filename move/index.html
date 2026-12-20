@@ -114,7 +114,8 @@ details{margin:8px 0}summary{cursor:pointer;color:var(--navy);font-weight:700}
 'use strict';
 var NEW_ORIGIN='https://calc.bestmethod.com.tw', NEW_BASE=NEW_ORIGIN+'/';
 var OLD_ORIGIN='https://cheng-chengyi.github.io', OLD_BASE=OLD_ORIGIN+'/car-calc/';
-var CH='camove1', Q=new URLSearchParams(location.search), DEV=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+var CH='camove1', Q=new URLSearchParams(location.search), AUTO=Q.get('auto')==='1', TO=(['pro/','vip/','easy/'].indexOf(Q.get('to')||'')>=0?Q.get('to'):''),   // 115.12.20：auto=1 是「按一下就搬完」（不顯示清單、不輸入密碼；資料仍然加密，新網址已有另一份資料時才停下來讓使用者選）
+    DEV=/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 var role = location.origin===NEW_ORIGIN ? 'recv' : (location.origin===OLD_ORIGIN ? 'send' : '');
 if(DEV){   // 本機測試：?role=send|recv&peer=對方的網址（含結尾斜線）
   role=Q.get('role')||''; var peer=Q.get('peer')||'';
@@ -180,20 +181,23 @@ function sendInit(){ show('vSend'); var ls={}, files=[], win=null, timer=null, l
     if(!gs.length && !files.length) h='<p>這台裝置的這個瀏覽器裡，沒有找到舊網址的個案資料。</p><p class="muted">如果您是用別台裝置或別的瀏覽器（或從「加入主畫面」的圖示）使用，請在那裡開啟這一頁。沒有資料要搬的話，直接改用新網址就可以：<a href="'+esc(NEW_BASE)+'">'+esc(NEW_BASE.replace(/^https?:\/\//,''))+'</a></p>';
     $('sList').innerHTML=h; $('sGo').disabled=!(gs.length||files.length); $('sFile').disabled=!gs.some(function(g){ return g.pfx!=='caeasy'; });
     var d=lsGet('camove.done'); if(d) msg('這台裝置已經在 '+esc(d.slice(0,10))+' 搬過一次。搬完後請改用新網址；如果之後又在舊網址改了資料，可以再搬一次（新網址會請您選擇要保留哪一份）。', true); }
-  dbNames().then(function(ns){ return Promise.all(ns.map(function(n){ return idbList(n).catch(function(){ return []; }); })); }).then(function(ll){ ll.forEach(function(l){ files=files.concat(l.filter(function(f){ return FILE_KEY.test(String(f.key)); })); }); }).catch(function(){}).then(render);
+  var loaded=dbNames().then(function(ns){ return Promise.all(ns.map(function(n){ return idbList(n).catch(function(){ return []; }); })); }).then(function(ll){ ll.forEach(function(l){ files=files.concat(l.filter(function(f){ return FILE_KEY.test(String(f.key)); })); }); }).catch(function(){}).then(render);
 
   function post(m){ m.ch=CH; win.postMessage(m, NEW_ORIGIN); }
-  window.addEventListener('message', function(ev){ if(ev.origin!==NEW_ORIGIN || !win || ev.source!==win) return; var m=ev.data||{}; if(m.ch!==CH) return;
+  window.addEventListener('message', function(ev){ if(ev.origin!==NEW_ORIGIN) return; var m=ev.data||{}; if(m.ch!==CH) return;
+    if(AUTO && !win && m.t==='ready') win=ev.source;   // 一鍵模式：新網址的視窗不是這一頁開的（由主程式的按鈕開），用第一個來自新網址的 ready 認定對方
+    if(!win || ev.source!==win) return;
     if(m.t==='ready'){ if(linked) return; linked=true; clearTimeout(timer);
-      post({t:'manifest', ls:ls, files:files.map(function(f){ return {db:f.db, key:f.key, size:f.size, name:f.name}; })});
-      msg('已連上新網址的視窗。請到<b>新網址的視窗</b>輸入原本的開啟密碼確認。這個視窗請先不要關。', true); }
+      loaded.then(function(){ post({t:'manifest', ls:ls, files:files.map(function(f){ return {db:f.db, key:f.key, size:f.size, name:f.name}; })}); });
+      msg(AUTO?'正在把個案帶到新網址，請稍候…這個視窗請先不要關。':'已連上新網址的視窗。請到<b>新網址的視窗</b>輸入原本的開啟密碼確認。這個視窗請先不要關。', true); }
     else if(m.t==='get'){ if(String(m.db).indexOf(FILE_DB)!==0 || !FILE_KEY.test(String(m.key))) return; idbGet(m.db, m.key).then(function(b){ if(!b){ post({t:'file', db:m.db, key:m.key, miss:true}); return; }
         try{ post({t:'file', db:m.db, key:m.key, blob:b}); }
         catch(e){ return b.arrayBuffer().then(function(buf){ win.postMessage({ch:CH, t:'file', db:m.db, key:m.key, buf:buf, type:b.type||'', name:b.name||''}, NEW_ORIGIN, [buf]); }); } })
       .catch(function(){ post({t:'file', db:m.db, key:m.key, miss:true}); }); }
     else if(m.t==='progress'){ var p=$('sProg'); show('sProg'); p.max=m.total||1; p.value=m.n||0; }
     else if(m.t==='done'){ try{ lsSet('camove.done', new Date().toISOString()); }catch(e){}
-      msg('<b>搬家完成。</b>'+esc(m.text||'')+'<br>之後請改用新網址：<a href="'+esc(NEW_BASE)+'">'+esc(NEW_BASE.replace(/^https?:\/\//,''))+'</a>。舊網址這邊的資料沒有刪除。'); } });
+      msg('<b>搬家完成。</b>'+esc(m.text||'')+'<br>之後請改用新網址：<a href="'+esc(NEW_BASE)+'">'+esc(NEW_BASE.replace(/^https?:\/\//,''))+'</a>。舊網址這邊的資料沒有刪除。');
+      if(AUTO && window.opener && Q.get('back')==='1'){ try{ window.close(); }catch(e){} } } });
   $('sGo').onclick=function(){ linked=false; clearTimeout(timer);
     win=window.open(NEW_BASE+'move/'+(DEV?'?role=recv&peer='+encodeURIComponent(OLD_BASE):''), 'camove');
     if(!win){ msg('瀏覽器擋住了新視窗。請允許這個網站開啟彈出視窗後再按一次，或改用「搬家檔」。'); return; }
@@ -203,6 +207,9 @@ function sendInit(){ show('vSend'); var ls={}, files=[], win=null, timer=null, l
     var blob=new Blob([JSON.stringify({format:'camove-file', v:1, at:new Date().toISOString(), ls:out})], {type:'application/json'}), a=document.createElement('a'), d=new Date();
     a.href=URL.createObjectURL(blob); a.download='車禍賠償計算系統_搬家檔_'+(d.getFullYear()-1911)+('0'+(d.getMonth()+1)).slice(-2)+('0'+d.getDate()).slice(-2)+'.json'; document.body.appendChild(a); a.click(); a.remove();
     msg('搬家檔已下載（內容仍然加密）。請到新網址 <a href="'+esc(NEW_BASE)+'move/">'+esc(NEW_BASE.replace(/^https?:\/\//,''))+'move/</a> 選這個檔案匯入，並輸入原本的開啟密碼。'+(files.length?'<br>VIP 的文件原始檔（'+files.length+' 個）不在搬家檔裡，要到新網址重新加入。':''), true); };
+  if(AUTO){ msg('正在連接新網址…', true);
+    if(window.opener){ var hn=0, hv=setInterval(function(){ if(linked || ++hn>40){ clearInterval(hv); return; } try{ window.opener.postMessage({ch:CH, t:'hello'}, NEW_ORIGIN); }catch(e){} }, 500); }
+    timer=setTimeout(function(){ if(!linked) msg('還沒有連上新網址的視窗（瀏覽器可能擋住了新視窗）。請按上面的「開始搬家」再試一次，或改用「搬家檔」。', true); }, 20000); }
 }
 
 // =====================================================================
@@ -215,8 +222,11 @@ function recvInit(){ show('vRecv'); var src=null, ls=null, files=[], gs=[], viaF
   function direct(){ show('rWait', false); show('rDirect'); }
   function post(m){ m.ch=CH; src.postMessage(m, OLD_ORIGIN); }
   if(window.opener){ src=window.opener; var n=0, iv=setInterval(function(){ if(ls){ clearInterval(iv); return; } if(++n>40){ clearInterval(iv); $('rWaitMsg').textContent='沒有收到舊網址的資料。'; direct(); return; } try{ post({t:'ready'}); }catch(e){} }, 500); }
+  else if(AUTO){ setTimeout(function(){ if(!ls){ $('rWaitMsg').textContent='沒有收到舊網址的資料。'; direct(); } }, 20000); }   // 一鍵模式、由新網址這邊開出舊網址的視窗：等對方先打招呼
   else direct();
-  window.addEventListener('message', function(ev){ if(ev.origin!==OLD_ORIGIN || !src || ev.source!==src) return; var m=ev.data||{}; if(m.ch!==CH) return;
+  window.addEventListener('message', function(ev){ if(ev.origin!==OLD_ORIGIN) return; var m=ev.data||{}; if(m.ch!==CH) return;
+    if(AUTO && !src && m.t==='hello'){ src=ev.source; try{ post({t:'ready'}); }catch(e){} return; }
+    if(!src || ev.source!==src) return;
     if(m.t==='manifest' && !ls){ accept(m.ls, m.files); }
     else if(m.t==='file'){ var w=waiters[m.db+'\n'+m.key]; if(w){ delete waiters[m.db+'\n'+m.key]; w(m); } } });
   $('rFile').onchange=function(){ var f=this.files[0]; if(!f) return; f.text().then(function(t){ var j=JSON.parse(t); if(!j || j.format!=='camove-file' || !j.ls) throw 0; viaFile=true; accept(j.ls, []); })
@@ -227,6 +237,8 @@ function recvInit(){ show('vRecv'); var src=null, ls=null, files=[], gs=[], viaF
     gs.forEach(function(g){ var cur=null; try{ cur=JSON.parse(lsGet(g.vkey)||'null'); }catch(e){}
       g.state='need'; g.n=null; g.exist=!!(cur&&cur.ct); g.same=!!(cur && cur.ct===g.vault.ct && cur.iv===g.vault.iv); g.act=g.exist&&!g.same?'keep':'move'; if(g.same) g.state='same'; });
     show('rWait', false); show('rDirect', false); show('rCheck');
+    if(AUTO && !viaFile){ gs.forEach(function(g){ if(g.state==='need') g.state='ok'; });   // 一鍵模式不輸入密碼：資料原封不動（仍然加密）存進新網址，開啟個案時才輸入密碼
+      render(); if(!gs.some(function(g){ return g.exist && !g.same; })) $('rGo').click(); else msg('新網址的這個瀏覽器裡已經有另一份個案資料，請選擇要保留哪一份，再按「存進新網址」。'); return; }
     Promise.all(gs.map(function(g){ if(g.state!=='need' || !ls[g.keys[1]]) return null;   // 簡易版沒有開啟密碼：用一起交接過來的裝置金鑰確認
       if(g.pfx!=='caeasy') return null; return openKeep(g.vault, ls[g.keys[1]]).then(function(d){ g.state='ok'; g.n=(d&&d.cases||[]).length; }).catch(function(){}); })).then(render); }
   function gFiles(g){ return g.pfx==='cavip' ? files.filter(function(f){ return f.db===FILE_DB+g.em; }) : []; }
@@ -282,7 +294,8 @@ function recvInit(){ show('vRecv'); var src=null, ls=null, files=[], gs=[], viaF
     h+='<div class="note">接下來：<ol><li>用<b>同一個 Email</b> 登入新網址。</li><li>輸入<b>原本的開啟密碼</b>，個案就在裡面。</li><li>手機若有「加入主畫面」的舊圖示，請刪掉，改把新網址加入主畫面。</li></ol></div><div class="row">';
     var subs={}; moved.forEach(function(g){ subs[g.pfx]=1; }); Object.keys(VERS).forEach(function(p){ if(subs[p]) h+='<a class="btn" href="'+esc(NEW_BASE+VERS[p].sub)+'">開啟'+esc(VERS[p].name)+'</a>'; });
     h+='</div>'; $('rDoneBody').innerHTML=h; show('rCheck', false); show('rDone');
-    if(src){ try{ post({t:'done', text:txt}); }catch(e){} } };
+    if(src){ try{ post({t:'done', text:txt}); }catch(e){} }
+    if(AUTO && !viaFile && !skip.length && !fail.length && !fNo && !kept.length){ var go=TO || (moved.length? VERS[moved[0].pfx].sub : ''); setTimeout(function(){ location.replace(NEW_BASE+go); }, 600); } };
 }
 
 if(role==='send') sendInit(); else if(role==='recv') recvInit(); else show('vNone');
