@@ -82,7 +82,7 @@ details{margin:8px 0}summary{cursor:pointer;color:var(--navy);font-weight:700}
     <h2>用搬家碼把個案帶過來</h2>
     <p>從手機「主畫面的圖示」開啟時，新舊網址的資料是分開放的，不能直接交接，要用「搬家碼」帶一次：</p>
     <ol>
-      <li>到您<b>平常使用舊網址的地方</b>（主畫面上的舊圖示，或 Safari／Chrome），開啟舊網址的搬家頁：<b class="oldTxt"></b>/move/</li>
+      <li>到您<b>平常使用舊網址的地方</b>（主畫面上的舊圖示，或 Safari／Chrome），開啟舊網址的搬家頁：<b><span class="oldTxt"></span>/move/?code=1</b></li>
       <li>按「<b>複製搬家碼</b>」。</li>
       <li>回到這裡，在下面的框裡長按選「貼上」，再按「帶入個案」。</li>
     </ol>
@@ -139,7 +139,7 @@ var $=function(id){ return document.getElementById(id); };
 // App 內建瀏覽器（LINE、Facebook、Instagram、Threads 等，或 iPhone 上非 Safari 的內嵌視窗）：讀不到平常用的瀏覽器裡的個案，也不能開新視窗交接
 var UA=navigator.userAgent||'', INAPP=/Line\/|FBAN|FBAV|FB_IAB|Instagram|Barcelona|MicroMessenger|Threads/i.test(UA) || (/iPhone|iPad|iPod/.test(UA) && !/Safari\//.test(UA) && !(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)));
 var SA=!!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)), CODE=Q.get('code')==='1', PASTE=Q.get('paste')==='1';   // SA：從「加入主畫面」的圖示開啟（資料和瀏覽器分開放，不能直接交接）
-var FROM=Q.get('from')||'', DEST=TO || (FROM==='vip/'||FROM==='easy/'?FROM:(NEW_ORIGIN==='https://calc.bestmethod.com.tw'?'pro/':''));
+var FROM=Q.get('from')||'', DEST=TO || (FROM==='vip/'||FROM==='easy/'?FROM:(FROM && NEW_ORIGIN==='https://calc.bestmethod.com.tw'?'pro/':''));
 function extUrl(){ var u=location.href.split('#')[0], ua=navigator.userAgent||''; if(/Line\//i.test(ua)) return u+(u.indexOf('?')<0?'?':'&')+'openExternalBrowser=1'; if(/Android/i.test(ua)) return 'intent://'+u.replace(/^https?:\/\//,'')+'#Intent;scheme=https;end'; return 'x-safari-'+u; }
 function inappNote(){ if(!INAPP) return; var d=document.createElement('div'); d.className='warn'; d.style.margin='0 0 14px'; d.innerHTML='<b>您現在是用 App 內建的瀏覽器開啟</b>（例如從 LINE、Facebook、信件 App 點連結）。這裡讀不到您平常用的 Safari 或 Chrome 裡的個案，也無法搬家。<div class="row" style="margin:8px 0"><a class="btn" href="'+extUrl().replace(/"/g,'%22')+'">改用 Safari／Chrome 開啟</a></div>按了沒反應時：點畫面右下角或右上角的選單，選「<b>以 Safari 開啟</b>」。'; var m=document.querySelector('main'); if(m) m.insertBefore(d, m.firstChild); }
 var tickIv=null;
@@ -193,7 +193,8 @@ async function openKeep(vault, keepStr){ var k=JSON.parse(keepStr||'null'); if(!
 // =====================================================================
 // 送出端（舊網址）
 // =====================================================================
-function sendInit(){ show('vSend'); if(SA || CODE) AUTO=false; var ls={}, files=[], win=null, timer=null, linked=false;
+function sendInit(){ show('vSend'); if(!Q.has('auto') && !DEV) AUTO=true;   // 直接開搬家頁也走「按一下」：同一個視窗直接帶入
+  if(SA || CODE) AUTO=false; var ls={}, files=[], win=null, timer=null, linked=false;
   try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i); if((KEY_OK.test(k) && !KEY_NO.test(k)) || KEY_MISC.test(k)) ls[k]=localStorage.getItem(k); } }catch(e){}
   var gs=groupsOf(ls);
   function msg(t,keep){ var e=$('sMsg'); e.innerHTML=t; show('sMsg', !!t); if(!keep) show('sProg', false); }
@@ -261,7 +262,7 @@ function sendInit(){ show('vSend'); if(SA || CODE) AUTO=false; var ls={}, files=
 // =====================================================================
 function recvInit(){ show('vRecv'); if(AUTO) waitTick($('rWaitMsg')); var src=null, ls=null, files=[], gs=[], viaFile=false, viaCode=false, waiters={};
   document.querySelectorAll('.oldTxt').forEach(function(e){ e.textContent=OLD_BASE.replace(/^https?:\/\//,'').replace(/\/$/,''); });
-  $('rToOld').href=OLD_BASE+'move/'+(DEV?'?role=send&peer='+encodeURIComponent(NEW_BASE):'');
+  $('rToOld').href=OLD_BASE+'move/'+(DEV?'?role=send&peer='+encodeURIComponent(NEW_BASE):'?auto=1&ret=1');
   function msg(t){ var e=$('rMsg'); e.innerHTML=t; show('rMsg', !!t); }
   function direct(){ show('rWait', false); show('rDirect'); }
   function giveUp(t){ $('rWaitMsg').innerHTML=esc(t)+'<br>如果舊網址沒有個案要搬，直接使用新網址就可以。<div class="row" style="margin-top:10px"><a class="btn" href="'+esc(OLD_BASE+'move/?auto=1&ret=1&from='+encodeURIComponent(DEST))+'">再試一次</a> <a class="btn ghost" href="'+esc(NEW_BASE+DEST)+'">直接使用新網址</a></div><p style="margin-top:10px">舊網址明明有資料卻帶不過來？<a href="?paste=1&to='+encodeURIComponent(DEST)+'">改用搬家碼</a></p>'; $('rWait').querySelector('h2').textContent='沒有搬到資料'; }
@@ -347,7 +348,7 @@ function recvInit(){ show('vRecv'); if(AUTO) waitTick($('rWaitMsg')); var src=nu
     var subs={}; moved.forEach(function(g){ subs[g.pfx]=1; }); Object.keys(VERS).forEach(function(p){ if(subs[p]) h+='<a class="btn" href="'+esc(NEW_BASE+VERS[p].sub)+'">開啟'+esc(VERS[p].name)+'</a>'; });
     h+='</div>'; $('rDoneBody').innerHTML=h; show('rCheck', false); show('rDone');
     if(src){ try{ post({t:'done', text:txt}); }catch(e){} }
-    if((AUTO || viaCode) && !viaFile && !skip.length && !fail.length && !fNo && !kept.length){ var go=TO || (moved.length? VERS[moved[0].pfx].sub : ''); setTimeout(function(){ location.replace(NEW_BASE+go); }, 600); } };
+    if((AUTO || viaCode) && !viaFile && !skip.length && !fail.length && !fNo && !kept.length){ var pf={}; moved.forEach(function(g){ pf[g.pfx]=1; }); var go=TO || (Object.keys(pf).length===1 ? VERS[moved[0].pfx].sub : ''); setTimeout(function(){ location.replace(NEW_BASE+go); }, 600); } };
   // 同一個視窗直接帶入：舊網址把（仍然加密的）資料放在網址 # 後面帶過來，不經過任何伺服器
   function pasteUI(){ clearInterval(tickIv); show('rWait', false); show('rDirect', false); show('rPaste'); }
   function codeMsg(t){ var e=$('rCodeMsg'); e.textContent=t; show('rCodeMsg', !!t); }
